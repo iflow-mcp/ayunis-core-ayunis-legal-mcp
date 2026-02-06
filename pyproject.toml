@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "iflow-mcp_ayunis-core-legal-mcp"
+version = "0.1.0"
+description = "German Legal Texts Search System - MCP Server"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "fastmcp>=2.12.0",
+    "pydantic>=2.12.0",
+]
+
+[project.scripts]
+legal-mcp = "mcp.server.main:mcp"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["mcp*"]
+
+[tool.setuptools.package-data]
+"mcp.server" = ["py.typed"]

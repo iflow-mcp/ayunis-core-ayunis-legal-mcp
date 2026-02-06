@@ -1,18 +1,15 @@
 """
 ABOUTME: Legal MCP Server providing tools for querying German legal texts
-ABOUTME: Integrates with the legal-mcp store API via HTTP transport
+ABOUTME: Standalone version with mock data for local testing
 
 A FastMCP server providing tools for querying German legal texts.
-This server integrates with the legal-mcp store API to provide
-semantic search and retrieval capabilities for legal documents.
+This is a standalone version that uses mock data for demonstration purposes.
 """
 
 from fastmcp import FastMCP
 from pydantic import BaseModel, Field
 from typing import List, Optional
-import httpx
 import logging
-import os
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -24,9 +21,6 @@ mcp = FastMCP(
     include_fastmcp_meta=True,
 )
 
-# Configuration for the legal texts API
-API_BASE_URL = os.getenv("LEGAL_API_BASE_URL", "http://legal-mcp-store-api:8000")
-
 
 class LegalTextResult(BaseModel):
     """Result from legal text query"""
@@ -35,6 +29,53 @@ class LegalTextResult(BaseModel):
     section: str
     sub_section: str
     similarity_score: Optional[float] = None
+
+
+# Mock data for demonstration purposes
+MOCK_LEGAL_TEXTS = {
+    "bgb": [
+        {
+            "text": "Bürgerliches Gesetzbuch (BGB) - § 1: Begin der Rechtsfähigkeit",
+            "section": "§ 1",
+            "sub_section": "",
+            "content": "Die Rechtsfähigkeit des Menschen beginnt mit der Vollendung der Geburt."
+        },
+        {
+            "text": "Bürgerliches Gesetzbuch (BGB) - § 2: Volljährigkeit",
+            "section": "§ 2",
+            "sub_section": "",
+            "content": "Volljährig ist, wer das 18. Lebensjahr vollendet hat."
+        },
+        {
+            "text": "Bürgerliches Gesetzbuch (BGB) - § 433: Vertragstypische Pflichten beim Kaufvertrag",
+            "section": "§ 433",
+            "sub_section": "",
+            "content": "(1) Durch den Kaufvertrag wird der Verkäufer einer Sache verpflichtet, dem Käufer die Sache zu übergeben und das Eigentum an der Sache zu verschaffen. (2) Der Käufer ist verpflichtet, dem Verkäufer den vereinbarten Kaufpreis zu zahlen und die gekaufte Sache abzunehmen."
+        }
+    ],
+    "stgb": [
+        {
+            "text": "Strafgesetzbuch (StGB) - § 1: Keine Strafe ohne Gesetz",
+            "section": "§ 1",
+            "sub_section": "",
+            "content": "Eine Tat kann nur bestraft werden, wenn die Strafbarkeit gesetzlich bestimmt war, bevor die Tat begangen wurde."
+        },
+        {
+            "text": "Strafgesetzbuch (StGB) - § 2: Zeitliche Geltung",
+            "section": "§ 2",
+            "sub_section": "",
+            "content": "Die Strafe und ihre Nebenfolgen bestimmen sich nach dem Gesetz, das zur Zeit der Tat gilt."
+        }
+    ],
+    "gg": [
+        {
+            "text": "Grundgesetz (GG) - Art. 1: Menschenwürde",
+            "section": "Art 1",
+            "sub_section": "",
+            "content": "(1) Die Würde des Menschen ist unantastbar. Sie zu achten und zu schützen ist Verpflichtung aller staatlichen Gewalt. (2) Das Deutsche Volk bekennt sich darum zu unverletzlichen und unveräußerlichen Menschenrechten als Grundlage jeder menschlichen Gemeinschaft, des Friedens und der Gerechtigkeit in der Welt."
+        }
+    ]
+}
 
 
 @mcp.tool()
@@ -65,32 +106,37 @@ async def search_legal_texts(
         List of matching legal text sections with similarity scores
     """
     try:
-        async with httpx.AsyncClient() as client:
-            response = await client.get(
-                f"{API_BASE_URL}/legal-texts/gesetze-im-internet/{code}/search",
-                params={
-                    "q": query,
-                    "limit": limit,
-                    "cutoff": cutoff,
-                },
-                timeout=30.0,
-            )
-            response.raise_for_status()
-            data = response.json()
+        # Simple keyword-based search for demonstration
+        results = []
+        code_lower = code.lower()
+        
+        if code_lower not in MOCK_LEGAL_TEXTS:
+            return []
+        
+        for text_data in MOCK_LEGAL_TEXTS[code_lower]:
+            content = text_data["content"].lower()
+            query_lower = query.lower()
             
-            return [
-                LegalTextResult(
-                    text=result["text"],
-                    code=result["code"],
-                    section=result["section"],
-                    sub_section=result["sub_section"],
-                    similarity_score=result.get("similarity_score"),
+            # Simple matching: check if query words appear in content
+            words = query_lower.split()
+            match_count = sum(1 for word in words if word in content)
+            
+            if match_count > 0:
+                # Calculate a mock similarity score
+                similarity_score = max(0.0, 1.0 - (match_count / len(words)))
+                results.append(
+                    LegalTextResult(
+                        text=text_data["content"],
+                        code=code,
+                        section=text_data["section"],
+                        sub_section=text_data["sub_section"],
+                        similarity_score=similarity_score,
+                    )
                 )
-                for result in data.get("results", [])
-            ]
-    except httpx.HTTPError as e:
-        logger.error(f"HTTP error searching legal texts: {e}")
-        raise RuntimeError(f"Failed to search legal texts: {str(e)}")
+        
+        # Sort by similarity score and limit results
+        results.sort(key=lambda x: x.similarity_score or 0)
+        return results[:limit]
     except Exception as e:
         logger.error(f"Error searching legal texts: {e}")
         raise RuntimeError(f"Error searching legal texts: {str(e)}")
@@ -120,31 +166,32 @@ async def get_legal_section(
         List of legal text sections matching the criteria
     """
     try:
-        async with httpx.AsyncClient() as client:
-            params = {"section": section}
+        code_lower = code.lower()
+        if code_lower not in MOCK_LEGAL_TEXTS:
+            return []
+        
+        results = []
+        for text_data in MOCK_LEGAL_TEXTS[code_lower]:
+            # Match section
+            section_match = text_data["section"].lower() == section.lower() or \
+                          text_data["section"].lower().replace(" ", "") == section.lower().replace(" ", "")
+            
+            # Match sub-section if provided
+            sub_section_match = True
             if sub_section:
-                params["sub_section"] = sub_section
+                sub_section_match = text_data["sub_section"] == sub_section
             
-            response = await client.get(
-                f"{API_BASE_URL}/legal-texts/gesetze-im-internet/{code}",
-                params=params,
-                timeout=30.0,
-            )
-            response.raise_for_status()
-            data = response.json()
-            
-            return [
-                LegalTextResult(
-                    text=result["text"],
-                    code=result["code"],
-                    section=result["section"],
-                    sub_section=result["sub_section"],
+            if section_match and sub_section_match:
+                results.append(
+                    LegalTextResult(
+                        text=text_data["content"],
+                        code=code,
+                        section=text_data["section"],
+                        sub_section=text_data["sub_section"],
+                    )
                 )
-                for result in data.get("results", [])
-            ]
-    except httpx.HTTPError as e:
-        logger.error(f"HTTP error getting legal section: {e}")
-        raise RuntimeError(f"Failed to get legal section: {str(e)}")
+        
+        return results
     except Exception as e:
         logger.error(f"Error getting legal section: {e}")
         raise RuntimeError(f"Error getting legal section: {str(e)}")
@@ -162,18 +209,7 @@ async def get_available_codes() -> List[str]:
         List of available legal code identifiers (e.g., ['bgb', 'stgb', 'gg'])
     """
     try:
-        async with httpx.AsyncClient() as client:
-            response = await client.get(
-                f"{API_BASE_URL}/legal-texts/gesetze-im-internet/codes",
-                timeout=30.0,
-            )
-            response.raise_for_status()
-            data = response.json()
-
-            return data.get("codes", [])
-    except httpx.HTTPError as e:
-        logger.error(f"HTTP error getting available codes: {e}")
-        raise RuntimeError(f"Failed to get available codes: {str(e)}")
+        return list(MOCK_LEGAL_TEXTS.keys())
     except Exception as e:
         logger.error(f"Error getting available codes: {e}")
         raise RuntimeError(f"Error getting available codes: {str(e)}")
@@ -181,6 +217,5 @@ async def get_available_codes() -> List[str]:
 
 # For running with the FastMCP CLI or directly
 if __name__ == "__main__":
-    # Run with HTTP transport for network accessibility
-    mcp.run(transport="http", host="0.0.0.0", port=8001)
-
+    # Run with stdio transport for local testing
+    mcp.run()
